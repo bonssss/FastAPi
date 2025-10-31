@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>🎡 Spin & Win</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-direction: column;
+    background: linear-gradient(135deg, #4facfe, #00f2fe);
+    font-family: 'Poppins', sans-serif;
+    color: white;
+  }
+  h1 { font-size: 2rem; margin-bottom: 20px; text-shadow: 0 2px 8px rgba(0,0,0,0.2); }
+  .wheel-container { position: relative; width: 300px; height: 300px; }
+  #wheelWrapper {
+    width: 300px;
+    height: 300px;
+    transition: transform 4s cubic-bezier(0.17, 0.67, 0.83, 0.67);
+  }
+  .wheel { width: 100%; height: 100%; border-radius: 50%; border: 10px solid #fff; }
+  .pointer {
+    position: absolute;
+    top: -25px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 0;
+    height: 0;
+    border-left: 20px solid transparent;
+    border-right: 20px solid transparent;
+    border-bottom: 40px solid #ffea00;
+    z-index: 10;
+  }
+  button {
+    margin-top: 30px;
+    padding: 12px 30px;
+    font-size: 1rem;
+    border: none;
+    border-radius: 30px;
+    background-color: #fff;
+    color: #0078ff;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  p { margin-top: 20px; font-size: 1.2rem; font-weight: bold; }
+  .confetti {
+    position: absolute;
+    width: 8px; height: 8px;
+    background: yellow;
+    top: 0; left: 50%;
+    opacity: 0.7;
+    animation: fall 2s linear forwards;
+  }
+  @keyframes fall {
+    0% { transform: translateY(0) rotate(0deg); }
+    100% { transform: translateY(300px) rotate(360deg); opacity: 0; }
+  }
+</style>
+</head>
+<body>
+<h1>🎯 Spin & Win</h1>
+<div class="wheel-container">
+  <div class="pointer"></div>
+  <div id="wheelWrapper">
+    <canvas id="wheel" width="300" height="300"></canvas>
+  </div>
+</div>
+<button id="spinBtn">SPIN NOW</button>
+<p id="result"></p>
+
+<script>
+const canvas = document.getElementById("wheel");
+const ctx = canvas.getContext("2d");
+const wheelWrapper = document.getElementById("wheelWrapper");
+const spinBtn = document.getElementById("spinBtn");
+const resultText = document.getElementById("result");
+
+const prizes = ["10 Coins", "Free Item", "Try Again", "Discount Voucher"];
+const colors = ["#f6c90e","#ff6347","#f6c90e","#ff4757"];
+const segmentAngle = 2 * Math.PI / prizes.length;
+
+let rotation = 0;
+let spinning = false;
+
+// Draw the wheel
+function drawWheel() {
+  ctx.clearRect(0,0,300,300);
+  for(let i=0; i<prizes.length; i++){
+    ctx.beginPath();
+    ctx.moveTo(150,150);
+    ctx.arc(150,150,150,i*segmentAngle,(i+1)*segmentAngle);
+    ctx.fillStyle = colors[i];
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(150,150);
+    ctx.rotate((i+0.5)*segmentAngle);
+    ctx.fillStyle = "#000";
+    ctx.font = "14px sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillText(prizes[i], 140, 0);
+    ctx.restore();
+  }
+}
+drawWheel();
+
+// Generate user_id
+function getUserId() {
+  let id = localStorage.getItem("user_id");
+  if(!id){
+    id = "user_" + Math.random().toString(36).substring(2,10);
+    localStorage.setItem("user_id", id);
+  }
+  return id;
+}
+
+// Confetti animation
+function launchConfetti(){
+  for(let i=0;i<50;i++){
+    const confetti = document.createElement("div");
+    confetti.classList.add("confetti");
+    confetti.style.left = Math.random()*300 + "px";
+    confetti.style.backgroundColor = `hsl(${Math.random()*360},80%,60%)`;
+    document.body.appendChild(confetti);
+    setTimeout(()=>confetti.remove(),2000);
+  }
+}
+
+// Spin function aligned with backend result
+async function spinWheel() {
+  if(spinning) return;
+  spinning = true;
+  spinBtn.disabled = true;
+  resultText.textContent = "Spinning... 🎡";
+
+  const userId = getUserId();
+
+  try {
+    const response = await fetch("http://192.168.20.39:8000/spin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: userId })
+    });
+    const data = await response.json();
+
+    if(!response.ok){
+      resultText.textContent = "⚠️ " + data.detail;
+      spinning = false;
+      spinBtn.disabled = false;
+      setTimeout(()=>resultText.textContent="",3000);
+      return;
+    }
+
+    // Calculate rotation so arrow lands on prize
+    const prizeIndex = prizes.indexOf(data.prize);
+    const spins = 5; // full spins
+    const prizeRotation = (360 - (prizeIndex * 360 / prizes.length) - 360/prizes.length/2);
+    const totalRotation = spins*360 + prizeRotation;
+
+    rotation += totalRotation;
+    wheelWrapper.style.transition = 'transform 4s cubic-bezier(0.17, 0.67, 0.83, 0.67)';
+    wheelWrapper.style.transform = `rotate(${rotation}deg)`;
+
+    setTimeout(()=>{
+      resultText.textContent = `🎉 ${data.message}`;
+      spinning = false;
+      launchConfetti();
+
+      // Clear message after 5s and re-enable button
+      setTimeout(()=>{
+        resultText.textContent = "";
+        spinBtn.disabled = false;
+      }, 5000);
+    }, 4000);
+
+  } catch (err) {
+    resultText.textContent = "❌ Something went wrong!";
+    spinning = false;
+    spinBtn.disabled = false;
+    setTimeout(()=>resultText.textContent="",3000);
+  }
+}
+
+spinBtn.addEventListener("click", spinWheel);
+</script>
+</body>
+</html>
+cm
